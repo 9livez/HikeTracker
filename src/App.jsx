@@ -32,7 +32,7 @@ function App() {
   const [toastMessage, setToastMessage] = useState('');
   const [showToast, setShowToast] = useState(false);
   const [isGlobalView, setIsGlobalView] = useState(false);
-  const [globalStyle, setGlobalStyle] = useState({ colorIndex: 0, color: PRESET_COLORS[0], weight: 4 });
+  const [globalStyle, setGlobalStyle] = useState({ colorIndex: 0, color: PRESET_COLORS[0], weight: 4, opacity: 90 });
   const [showClearModal, setShowClearModal] = useState(false);
   const [pendingImportRoutes, setPendingImportRoutes] = useState(null);
   const [openMenu, setOpenMenu] = useState(null); // null | 'export' | 'mapStyle' | 'routeStyle'
@@ -123,15 +123,19 @@ function App() {
     return null;
   }, [isGlobalView, routes, activeRoute]);
 
+  const handleUpdateGlobalStyle = useCallback((patch) => {
+    setGlobalStyle((prev) => ({ ...prev, ...patch }));
+  }, []);
+
   const handleUpdateRouteStyle = useCallback(
     (styleObj) => {
       if (isGlobalView) {
-        setGlobalStyle((prev) => ({ ...prev, ...styleObj }));
+        handleUpdateGlobalStyle(styleObj);
       } else if (activeRouteId) {
         updateRouteStyleById(activeRouteId, styleObj);
       }
     },
-    [isGlobalView, activeRouteId, updateRouteStyleById]
+    [isGlobalView, activeRouteId, handleUpdateGlobalStyle, updateRouteStyleById]
   );
 
   const handleUpdateRouteData = useCallback(
@@ -440,6 +444,7 @@ function App() {
         setRoutes={setRoutes}
         isGlobalView={isGlobalView}
         globalStyle={globalStyle}
+        onUpdateGlobalStyle={handleUpdateGlobalStyle}
         resetTrigger={resetTrigger}
       />
     </APIProvider>

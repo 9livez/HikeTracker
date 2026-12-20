@@ -5,6 +5,7 @@ const MAP_STYLE_OPTIONS = [
   { key: 'normal', label: 'Normal' },
   { key: 'light', label: 'Light (Route Focus)' },
   { key: 'dark', label: 'Dark (Route Focus)' },
+  { key: 'river', label: 'River & Transit' },
   { key: 'terrain', label: 'Terrain' },
   { key: 'satellite', label: 'Satellite' },
 ];

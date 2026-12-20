@@ -35,16 +35,17 @@ export const RouteOverlay = React.memo(function RouteOverlay({
 
   const routeColor = isGlobalView ? resolveColor(globalStyle) : resolveColor(route.style);
   const routeWeight = isGlobalView ? globalStyle.weight : (route.style?.weight || 4);
+  const globalOpacity = (globalStyle?.opacity ?? 90) / 100;
 
   const polylineOptions = useMemo(
     () => ({
       strokeColor: routeColor,
       strokeWeight: isGlobalView ? routeWeight : (isActive ? routeWeight + 2 : routeWeight),
-      strokeOpacity: isGlobalView ? 0.9 : (isActive ? 1.0 : 0.6),
+      strokeOpacity: isGlobalView ? globalOpacity : (isActive ? 1.0 : 0.6),
       clickable: !isGlobalView,
       zIndex: isGlobalView ? 2 : (isActive ? 10 : 1),
     }),
-    [routeColor, routeWeight, isGlobalView, isActive]
+    [routeColor, routeWeight, globalOpacity, isGlobalView, isActive]
   );
 
   const markerIcon = useMemo(

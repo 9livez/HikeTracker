@@ -26,6 +26,7 @@ export const MapContainer = ({
   setRoutes,
   isGlobalView,
   globalStyle,
+  onUpdateGlobalStyle,
   resetTrigger,
 }) => {
   const map = useMap();
@@ -379,12 +380,34 @@ export const MapContainer = ({
 
   if (mapStyleKey === 'light') currentStyles = mapStyles.light;
   if (mapStyleKey === 'dark') currentStyles = mapStyles.dark;
+  if (mapStyleKey === 'river') currentStyles = mapStyles.river;
   if (mapStyleKey === 'terrain') currentMapTypeId = 'terrain';
   if (mapStyleKey === 'satellite') currentMapTypeId = 'hybrid';
 
+  const globalOpacity = globalStyle?.opacity ?? 90;
+
   return (
     <div className="map-container">
-      {isGlobalView && <PrecisionZoomControl />}
+      {isGlobalView && (
+        <div className="global-view-controls">
+          <PrecisionZoomControl />
+          <div className="precision-zoom-control">
+            <label htmlFor="global-opacity-slider">Opacity: {globalOpacity}%</label>
+            <input
+              id="global-opacity-slider"
+              type="range"
+              min="0"
+              max="100"
+              step="1"
+              value={globalOpacity}
+              onChange={(e) => onUpdateGlobalStyle({ opacity: parseInt(e.target.value, 10) })}
+              className="precision-zoom-slider"
+              title="Adjust global route opacity"
+              aria-label="Route opacity"
+            />
+          </div>
+        </div>
+      )}
 
       <GoogleMap
         mapTypeId={currentMapTypeId}

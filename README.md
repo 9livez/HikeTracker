@@ -20,9 +20,10 @@ Powered by **React 19**, **Vite**, and the official `@vis.gl/react-google-maps` 
 * **Per-Route KML Export**: Instantly export individual routes directly from the detail panel as standard `.kml` files. Filenames are dynamically generated from the route title (e.g., `海老川.kml`), ready to be imported into Google Maps ("My Maps"), Google Earth, or handheld GPS units.
 
 ### 🎨 Custom Map Themes (New)
-* Select from five customized cartographic styles to fit your aesthetic:
+* Select from six customized cartographic styles to fit your aesthetic:
   * **Light (Route Focus)**: High-contrast light mode with muted background details, making colored routes pop.
   * **Dark (Route Focus)**: Sleek dark mode with vibrant neon route contrast.
+  * **River & Transit**: Designed for river-walking route planning—strongly emphasizes rivers and waterways, moderately emphasizes train/subway lines and rail stations, and de-emphasizes roads, POIs, and bus-stop clutter.
   * **Normal**: Standard Google Maps view.
   * **Terrain**: Topographical elevation contours and shaded relief.
   * **Satellite**: Photographic satellite imagery.

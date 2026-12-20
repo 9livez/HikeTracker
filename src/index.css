@@ -671,11 +671,20 @@ body {
   border-bottom: 1px solid var(--border);
 }
 
-/* Precision Zoom Control */
-.precision-zoom-control {
+/* Global View Controls (Zoom & Route Opacity) */
+.global-view-controls {
   position: absolute;
   top: 85px;
   left: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.precision-zoom-control {
+  position: static;
   background: var(--surface);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -685,7 +694,6 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
-  z-index: 30;
   box-shadow: var(--shadow);
   pointer-events: auto;
   animation: slideInLeft 0.3s cubic-bezier(0.16, 1, 0.3, 1);
@@ -697,7 +705,7 @@ body {
   font-weight: 600;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
-  min-width: 85px;
+  min-width: 96px;
 }
 
 .precision-zoom-slider {
