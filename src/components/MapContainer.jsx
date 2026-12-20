@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useMemo, useCallback } from 'react';
-import { Map, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
+import { Map as GoogleMap, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
 import { mapStyles } from '../utils/mapStyles';
 import { PRESET_COLORS } from '../utils/colors';
 import { getDistance } from '../utils/distance';
@@ -386,7 +386,7 @@ export const MapContainer = ({
     <div className="map-container">
       {isGlobalView && <PrecisionZoomControl />}
 
-      <Map
+      <GoogleMap
         mapTypeId={currentMapTypeId}
         defaultZoom={DEFAULT_ZOOM}
         defaultCenter={DEFAULT_CENTER}
@@ -413,7 +413,7 @@ export const MapContainer = ({
             onAnchorDragEnd={handleDragEnd}
           />
         ))}
-      </Map>
+      </GoogleMap>
     </div>
   );
 };
