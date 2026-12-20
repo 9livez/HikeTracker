@@ -14,7 +14,7 @@ export function calculatePathLength(path) {
 /**
  * Helper to calculate distance between two points in meters using Haversine formula.
  */
-function getDistance(p1, p2) {
+export function getDistance(p1, p2) {
   const R = 6371e3; // Earth's radius in meters
   const phi1 = (p1.lat * Math.PI) / 180;
   const phi2 = (p2.lat * Math.PI) / 180;

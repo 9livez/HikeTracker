@@ -51,7 +51,7 @@ Powered by **React 19**, **Vite**, and the official `@vis.gl/react-google-maps` 
 * **Frontend**: React 19 (Hooks, Context, standard state isolation)
 * **Build tool**: Vite 8
 * **Map integration**: `@vis.gl/react-google-maps` (Official React wrapper for Google Maps JS SDK)
-* **Geometry Engine**: Google Maps API Geometry library
+* **Geometry Engine**: Lightweight local Haversine calculation utility (`src/utils/distance.js`)
 * **Icons**: `lucide-react`
 * **Styling**: Vanilla CSS (glassmorphism overlay panels, responsive controls)
 
@@ -82,24 +82,6 @@ Ensure the following Google Cloud API libraries are enabled for your API key:
    ```bash
    npm run dev
    ```
-
----
-
-## 📸 Adding Screenshots to the README
-
-We have prepared a `screenshots/` directory at the project root to host your image files. To place the two screenshots you provided into the README, please follow these steps:
-
-1. **Locate your screenshots** on your local machine.
-2. **Save the images** inside the `screenshots/` directory of the project:
-   * Save the **light-themed Route Details screen** as: `screenshots/route_edit_light.png`
-   * Save the **dark-themed Global Appearance screen** as: `screenshots/global_view_dark.png`
-3. **Commit the images** to your Git repository:
-   ```bash
-   git add screenshots/
-   git commit -m "docs: add screenshots to screenshots directory"
-   ```
-
-Once committed and pushed to your remote repository (e.g., GitHub), the screenshots will render side-by-side automatically in the README!
 
 ---
 
