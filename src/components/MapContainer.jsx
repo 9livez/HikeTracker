@@ -1,255 +1,382 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Map, useMap, useMapsLibrary, Marker } from '@vis.gl/react-google-maps';
-import { Polyline } from '../utils/googleMapsComponents';
+import React, { useEffect, useRef, useMemo, useCallback } from 'react';
+import { Map, useMap, useMapsLibrary } from '@vis.gl/react-google-maps';
 import { mapStyles } from '../utils/mapStyles';
-import { resolveColor, PRESET_COLORS } from '../utils/colors';
+import { PRESET_COLORS } from '../utils/colors';
+import { getDistance } from '../utils/distance';
+import { PrecisionZoomControl } from './PrecisionZoomControl';
+import { RouteOverlay } from './RouteOverlay';
 
-export const MapContainer = ({ activeTool, showToast, activeRouteId, setActiveRouteId, mapStyleKey, routes, setRoutes, isGlobalView, globalStyle, resetTrigger }) => {
+const DEFAULT_CENTER = { lat: 35.6764, lng: 139.6500 };
+const DEFAULT_ZOOM = 13;
+const MAP_CONTAINER_STYLE = { width: '100vw', height: '100vh' };
+
+const CURSORS = {
+  draw: `url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="%234F46E5" stroke-width="2"/><circle cx="8" cy="8" r="1.5" fill="%234F46E5"/></svg>') 8 8, crosshair`,
+  erase: `url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="8" fill="%23EF4444" fill-opacity="0.15" stroke="%23EF4444" stroke-width="2"/><line x1="5" y1="5" x2="13" y2="13" stroke="%23EF4444" stroke-width="2" stroke-linecap="round"/><line x1="13" y1="5" x2="5" y2="13" stroke="%23EF4444" stroke-width="2" stroke-linecap="round"/></svg>') 9 9, cell`,
+  default: 'default',
+};
+
+export const MapContainer = ({
+  activeTool,
+  showToast,
+  activeRouteId,
+  setActiveRouteId,
+  mapStyleKey,
+  routes,
+  setRoutes,
+  isGlobalView,
+  globalStyle,
+  resetTrigger,
+}) => {
   const map = useMap();
   const routesLib = useMapsLibrary('routes');
-  const geometryLib = useMapsLibrary('geometry');
 
   const isDraggingMarker = useRef(false);
-  const [currentZoom, setCurrentZoom] = useState(13);
+  const inFlightRoutesRef = useRef(new Set());
+  const routeOpSeqRef = useRef(new Map());
+
+  const routesRef = useRef(routes);
+  const activeRouteIdRef = useRef(activeRouteId);
+  const showToastRef = useRef(showToast);
 
   useEffect(() => {
-    if (!map) return;
-    const listener = map.addListener('zoom_changed', () => {
-      setCurrentZoom(map.getZoom());
-    });
-    return () => google.maps.event.removeListener(listener);
-  }, [map]);
+    routesRef.current = routes;
+  }, [routes]);
+
+  useEffect(() => {
+    activeRouteIdRef.current = activeRouteId;
+  }, [activeRouteId]);
+
+  useEffect(() => {
+    showToastRef.current = showToast;
+  }, [showToast]);
 
   useEffect(() => {
     if (resetTrigger > 0 && map) {
-      map.setZoom(13);
-      map.panTo({ lat: 35.6764, lng: 139.6500 });
-      setCurrentZoom(13);
+      routeOpSeqRef.current.clear();
+      map.setZoom(DEFAULT_ZOOM);
+      map.panTo(DEFAULT_CENTER);
     }
   }, [resetTrigger, map]);
 
-  const handleZoomChange = (e) => {
-    const newZoom = parseFloat(e.target.value);
-    setCurrentZoom(newZoom);
-    if (map) map.setZoom(newZoom);
-  };
+  const directionsService = useMemo(() => {
+    if (!routesLib) return null;
+    return new routesLib.DirectionsService();
+  }, [routesLib]);
 
-  // When tool changes, reset active route to null if we go to adjust/erase to allow selection?
-  // Actually, we can keep it. But if erasing, we don't necessarily select first.
-  
-  const getDirections = async (origin, destination) => {
-    if (!routesLib) return [origin, destination];
-    const svc = new routesLib.DirectionsService();
-    try {
-      const res = await svc.route({
-        origin,
-        destination,
-        travelMode: google.maps.TravelMode.WALKING,
-      });
-      if (res.routes && res.routes.length > 0) {
-        const path = res.routes[0].overview_path.map(p => ({ lat: p.lat(), lng: p.lng() }));
-        return path;
-      }
-    } catch (err) {
-      console.error("Directions error", err);
-    }
-    return [origin, destination]; // fallback to straight line
-  };
+  const nextRouteSeq = useCallback((routeId) => {
+    const next = (routeOpSeqRef.current.get(routeId) ?? 0) + 1;
+    routeOpSeqRef.current.set(routeId, next);
+    return next;
+  }, []);
 
-  const handleMapClick = async (event) => {
-    if (isGlobalView) return;
-    if (isDraggingMarker.current) return;
-    if (activeTool !== 'draw') return;
-    const clickedLat = event.detail.latLng.lat;
-    const clickedLng = event.detail.latLng.lng;
-    const newAnchor = { lat: clickedLat, lng: clickedLng };
-
-    if (!activeRouteId) {
-      // Create new route
-      const newRoute = {
-        id: 'route-' + Date.now(),
-        style: { colorIndex: 0, color: PRESET_COLORS[0], weight: 4 },
-        anchors: [newAnchor],
-        paths: []
-      };
-      setRoutes([...routes, newRoute]);
-      setActiveRouteId(newRoute.id);
-      showToast("Started new route");
-      return;
-    }
-
-    // Extend active route
-    const targetRoute = routes.find(r => r.id === activeRouteId);
-    if (!targetRoute) return;
-
-    showToast("Calculating route...");
-    let newAnchors = [...targetRoute.anchors];
-    let newPaths = [...targetRoute.paths];
-
-    const lastAnchor = newAnchors[newAnchors.length - 1];
-    const path = await getDirections(lastAnchor, newAnchor);
-    newAnchors.push(newAnchor);
-    newPaths.push(path);
-
-    setRoutes(routes.map(r => r.id === activeRouteId ? { ...r, anchors: newAnchors, paths: newPaths } : r));
-    showToast("Route extended");
-  };
-
-  const handleDragEnd = async (routeId, anchorIndex, event) => {
-    if (isGlobalView) return;
-    if (activeTool !== 'draw') {
-      setTimeout(() => { isDraggingMarker.current = false; }, 200);
-      return;
-    }
-    const newPos = { lat: event.latLng.lat(), lng: event.latLng.lng() };
-    
-    const targetRoute = routes.find(r => r.id === routeId);
-    if (!targetRoute) return;
-
-    showToast("Recalculating route...");
-    let newAnchors = [...targetRoute.anchors];
-    newAnchors[anchorIndex] = newPos;
-    let newPaths = [...targetRoute.paths];
-
-    // Re-calculate previous segment if exists
-    if (anchorIndex > 0) {
-      const path = await getDirections(newAnchors[anchorIndex - 1], newPos);
-      newPaths[anchorIndex - 1] = path;
-    }
-    // Re-calculate next segment if exists
-    if (anchorIndex < newAnchors.length - 1) {
-      const path = await getDirections(newPos, newAnchors[anchorIndex + 1]);
-      newPaths[anchorIndex] = path;
-    }
-
-    setRoutes(routes.map(r => r.id === routeId ? { ...r, anchors: newAnchors, paths: newPaths } : r));
-    showToast("Route adjusted");
-    
-    setTimeout(() => { isDraggingMarker.current = false; }, 200);
-  };
-
-  const getMapCursor = () => {
-    if (isGlobalView) return 'default';
-    switch (activeTool) {
-      case 'draw':
-        return `url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="%234F46E5" stroke-width="2"/><circle cx="8" cy="8" r="1.5" fill="%234F46E5"/></svg>') 8 8, crosshair`;
-      case 'erase':
-        return `url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18"><circle cx="9" cy="9" r="8" fill="%23EF4444" fill-opacity="0.15" stroke="%23EF4444" stroke-width="2"/><line x1="5" y1="5" x2="13" y2="13" stroke="%23EF4444" stroke-width="2" stroke-linecap="round"/><line x1="13" y1="5" x2="5" y2="13" stroke="%23EF4444" stroke-width="2" stroke-linecap="round"/></svg>') 9 9, cell`;
-      default:
-        return 'default';
-    }
-  };
-
-  const handleAnchorClick = async (routeId, anchorIndex) => {
-    if (isGlobalView) return;
-    if (activeTool === 'draw') {
-      if (routeId !== activeRouteId) {
-        setActiveRouteId(routeId);
-      }
-      return;
-    }
-
-    if (activeTool !== 'erase') return;
-    
-    const targetRoute = routes.find(r => r.id === routeId);
-    if (!targetRoute) return;
-
-    let newAnchors = [...targetRoute.anchors];
-    let newPaths = [...targetRoute.paths];
-
-    if (newAnchors.length <= 1) {
-      setRoutes(routes.filter(r => r.id !== routeId));
-      if (activeRouteId === routeId) setActiveRouteId(null);
-      showToast("Route deleted");
-      return;
-    }
-
-    // No window confirmation, instantly remove the anchor now.
-
-    showToast("Removing anchor and recalculating...");
-    newAnchors.splice(anchorIndex, 1);
-
-    if (anchorIndex === 0) {
-      newPaths.splice(0, 1);
-    } else if (anchorIndex === targetRoute.anchors.length - 1) {
-      newPaths.splice(newPaths.length - 1, 1);
-    } else {
-      const newSegment = await getDirections(newAnchors[anchorIndex - 1], newAnchors[anchorIndex]);
-      newPaths.splice(anchorIndex - 1, 2, newSegment);
-    }
-
-    setRoutes(routes.map(r => r.id === routeId ? { ...r, anchors: newAnchors, paths: newPaths } : r));
-    showToast("Anchor removed, route updated");
-  };
-
-  const handePolylineClick = async (routeId, e) => {
-    if (isGlobalView) return;
-    if (isDraggingMarker.current) return;
-
-    if (activeTool === 'erase') {
-      setActiveRouteId(routeId);
-      return;
-    }
-
-    if (activeTool === 'draw' && routeId !== activeRouteId) {
-      setActiveRouteId(routeId);
-      return;
-    }
-
-    // Now active tool is draw, and routeId is activeRouteId -> Proceed with split
-    const targetRoute = routes.find(r => r.id === routeId);
-    if (!targetRoute || targetRoute.paths.length === 0) return;
-
-    if (!e || !e.latLng) return;
-    const clickPos = { lat: e.latLng.lat(), lng: e.latLng.lng() };
-
-    let closestSegmentIndex = 0;
-    let minDistance = Infinity;
-    let isTooCloseToAnchor = false;
-
-    if (geometryLib) {
-      targetRoute.anchors.forEach(a => {
-        if (geometryLib.spherical.computeDistanceBetween(clickPos, a) < 20) {
-          isTooCloseToAnchor = true;
+  const getDirections = useCallback(
+    async (origin, destination) => {
+      if (!directionsService) return [origin, destination];
+      try {
+        const res = await directionsService.route({
+          origin,
+          destination,
+          travelMode: window.google.maps.TravelMode.WALKING,
+        });
+        if (res.routes && res.routes.length > 0) {
+          return res.routes[0].overview_path.map((p) => ({ lat: p.lat(), lng: p.lng() }));
         }
-      });
+      } catch (err) {
+        console.error('Directions error', err);
+      }
+      return [origin, destination]; // fallback to straight line
+    },
+    [directionsService]
+  );
 
-      targetRoute.paths.forEach((segment, i) => {
-        segment.forEach(p => {
-          const d = geometryLib.spherical.computeDistanceBetween(clickPos, p);
+  const handleMapClick = useCallback(
+    async (event) => {
+      if (isGlobalView) return;
+      if (isDraggingMarker.current) return;
+      if (activeTool !== 'draw') return;
+      if (!event?.detail?.latLng) return;
+
+      const newAnchor = {
+        lat: event.detail.latLng.lat,
+        lng: event.detail.latLng.lng,
+      };
+
+      const currentActiveRouteId = activeRouteIdRef.current;
+      if (!currentActiveRouteId) {
+        // Create new route
+        const newRoute = {
+          id: 'route-' + Date.now(),
+          style: { colorIndex: 0, color: PRESET_COLORS[0], weight: 4 },
+          anchors: [newAnchor],
+          paths: [],
+        };
+        activeRouteIdRef.current = newRoute.id;
+        setRoutes((prev) => [...prev, newRoute]);
+        setActiveRouteId(newRoute.id);
+        showToastRef.current('Started new route');
+        return;
+      }
+
+      // Extend active route
+      const targetRoute = routesRef.current.find((r) => r.id === currentActiveRouteId);
+      if (!targetRoute || targetRoute.anchors.length === 0) return;
+      if (inFlightRoutesRef.current.has(currentActiveRouteId)) return;
+
+      inFlightRoutesRef.current.add(currentActiveRouteId);
+      const seq = nextRouteSeq(currentActiveRouteId);
+
+      try {
+        showToastRef.current('Calculating route...');
+        const lastAnchor = targetRoute.anchors[targetRoute.anchors.length - 1];
+        const path = await getDirections(lastAnchor, newAnchor);
+
+        if (routeOpSeqRef.current.get(currentActiveRouteId) !== seq) return;
+
+        setRoutes((prev) =>
+          prev.map((r) =>
+            r.id === currentActiveRouteId
+              ? {
+                  ...r,
+                  anchors: [...r.anchors, newAnchor],
+                  paths: [...r.paths, path],
+                }
+              : r
+          )
+        );
+        showToastRef.current('Route extended');
+      } finally {
+        inFlightRoutesRef.current.delete(currentActiveRouteId);
+      }
+    },
+    [isGlobalView, activeTool, getDirections, nextRouteSeq, setRoutes, setActiveRouteId]
+  );
+
+  const handleAnchorDragStart = useCallback(() => {
+    isDraggingMarker.current = true;
+  }, []);
+
+  const handleDragEnd = useCallback(
+    async (routeId, anchorIndex, event) => {
+      let lockAcquired = false;
+      try {
+        if (isGlobalView || activeTool !== 'draw') return;
+        if (!event?.latLng) return;
+
+        const targetRoute = routesRef.current.find((r) => r.id === routeId);
+        if (!targetRoute || anchorIndex < 0 || anchorIndex >= targetRoute.anchors.length) return;
+        if (inFlightRoutesRef.current.has(routeId)) return;
+
+        const newPos = { lat: event.latLng.lat(), lng: event.latLng.lng() };
+        inFlightRoutesRef.current.add(routeId);
+        lockAcquired = true;
+        const seq = nextRouteSeq(routeId);
+
+        showToastRef.current('Recalculating route...');
+        const anchorsSnapshot = targetRoute.anchors;
+        const hasPrev = anchorIndex > 0;
+        const hasNext = anchorIndex < anchorsSnapshot.length - 1;
+
+        const [prevPath, nextPath] = await Promise.all([
+          hasPrev ? getDirections(anchorsSnapshot[anchorIndex - 1], newPos) : Promise.resolve(null),
+          hasNext ? getDirections(newPos, anchorsSnapshot[anchorIndex + 1]) : Promise.resolve(null),
+        ]);
+
+        if (routeOpSeqRef.current.get(routeId) !== seq) return;
+
+        setRoutes((prev) =>
+          prev.map((r) => {
+            if (r.id !== routeId) return r;
+            if (anchorIndex >= r.anchors.length) return r;
+            const updatedAnchors = [...r.anchors];
+            updatedAnchors[anchorIndex] = newPos;
+            const updatedPaths = [...r.paths];
+            if (hasPrev && prevPath) updatedPaths[anchorIndex - 1] = prevPath;
+            if (hasNext && nextPath) updatedPaths[anchorIndex] = nextPath;
+            return { ...r, anchors: updatedAnchors, paths: updatedPaths };
+          })
+        );
+        showToastRef.current('Route adjusted');
+      } finally {
+        if (lockAcquired) {
+          inFlightRoutesRef.current.delete(routeId);
+        }
+        setTimeout(() => {
+          isDraggingMarker.current = false;
+        }, 200);
+      }
+    },
+    [isGlobalView, activeTool, getDirections, nextRouteSeq, setRoutes]
+  );
+
+  const handleAnchorClick = useCallback(
+    async (routeId, anchorIndex) => {
+      if (isGlobalView) return;
+      if (activeTool === 'draw') {
+        if (routeId !== activeRouteIdRef.current) {
+          setActiveRouteId(routeId);
+        }
+        return;
+      }
+
+      if (activeTool !== 'erase') return;
+
+      const targetRoute = routesRef.current.find((r) => r.id === routeId);
+      if (!targetRoute || anchorIndex < 0 || anchorIndex >= targetRoute.anchors.length) return;
+      if (inFlightRoutesRef.current.has(routeId)) return;
+
+      if (targetRoute.anchors.length <= 1) {
+        nextRouteSeq(routeId);
+        setRoutes((prev) => prev.filter((r) => r.id !== routeId));
+        if (activeRouteIdRef.current === routeId) {
+          setActiveRouteId(null);
+        }
+        showToastRef.current('Route deleted');
+        return;
+      }
+
+      // Endpoint anchor removal does not require Directions API recalculation
+      if (anchorIndex === 0 || anchorIndex === targetRoute.anchors.length - 1) {
+        nextRouteSeq(routeId);
+        const isFirst = anchorIndex === 0;
+        setRoutes((prev) =>
+          prev.map((r) => {
+            if (r.id !== routeId) return r;
+            if (anchorIndex >= r.anchors.length) return r;
+            const updatedAnchors = [...r.anchors];
+            const updatedPaths = [...r.paths];
+            updatedAnchors.splice(anchorIndex, 1);
+            if (isFirst) {
+              updatedPaths.splice(0, 1);
+            } else {
+              updatedPaths.splice(updatedPaths.length - 1, 1);
+            }
+            return { ...r, anchors: updatedAnchors, paths: updatedPaths };
+          })
+        );
+        showToastRef.current('Anchor removed, route updated');
+        return;
+      }
+
+      inFlightRoutesRef.current.add(routeId);
+      const seq = nextRouteSeq(routeId);
+
+      try {
+        showToastRef.current('Removing anchor and recalculating...');
+        const newSegment = await getDirections(
+          targetRoute.anchors[anchorIndex - 1],
+          targetRoute.anchors[anchorIndex + 1]
+        );
+
+        if (routeOpSeqRef.current.get(routeId) !== seq) return;
+
+        setRoutes((prev) =>
+          prev.map((r) => {
+            if (r.id !== routeId) return r;
+            if (anchorIndex <= 0 || anchorIndex >= r.anchors.length - 1) return r;
+            const updatedAnchors = [...r.anchors];
+            const updatedPaths = [...r.paths];
+            updatedAnchors.splice(anchorIndex, 1);
+            updatedPaths.splice(anchorIndex - 1, 2, newSegment);
+            return { ...r, anchors: updatedAnchors, paths: updatedPaths };
+          })
+        );
+        showToastRef.current('Anchor removed, route updated');
+      } finally {
+        inFlightRoutesRef.current.delete(routeId);
+      }
+    },
+    [isGlobalView, activeTool, getDirections, nextRouteSeq, setRoutes, setActiveRouteId]
+  );
+
+  const handlePolylineClick = useCallback(
+    async (routeId, e) => {
+      if (isGlobalView) return;
+      if (isDraggingMarker.current) return;
+
+      if (activeTool === 'erase') {
+        setActiveRouteId(routeId);
+        return;
+      }
+
+      if (activeTool === 'draw' && routeId !== activeRouteIdRef.current) {
+        setActiveRouteId(routeId);
+        return;
+      }
+
+      if (activeTool !== 'draw') return;
+
+      // Active tool is draw and routeId is activeRouteId -> proceed with split
+      const targetRoute = routesRef.current.find((r) => r.id === routeId);
+      if (!targetRoute || targetRoute.paths.length === 0) return;
+      if (inFlightRoutesRef.current.has(routeId)) return;
+
+      if (!e || !e.latLng) return;
+      const clickPos = { lat: e.latLng.lat(), lng: e.latLng.lng() };
+
+      for (let i = 0; i < targetRoute.anchors.length; i++) {
+        if (getDistance(clickPos, targetRoute.anchors[i]) < 20) {
+          return;
+        }
+      }
+
+      let closestSegmentIndex = -1;
+      let minDistance = Infinity;
+      for (let i = 0; i < targetRoute.paths.length; i++) {
+        const segment = targetRoute.paths[i];
+        for (let j = 0; j < segment.length; j++) {
+          const d = getDistance(clickPos, segment[j]);
           if (d < minDistance) {
             minDistance = d;
             closestSegmentIndex = i;
           }
-        });
-      });
-    }
+        }
+      }
 
-    if (isTooCloseToAnchor || minDistance === Infinity) return;
+      if (closestSegmentIndex === -1 || minDistance === Infinity) return;
 
-    showToast("Inserting anchor...");
-    let newAnchors = [...targetRoute.anchors];
-    let newPaths = [...targetRoute.paths];
+      const p1 = targetRoute.anchors[closestSegmentIndex];
+      const p2 = clickPos;
+      const p3 = targetRoute.anchors[closestSegmentIndex + 1];
+      if (!p1 || !p3) return;
 
-    const newAnchorIndex = closestSegmentIndex + 1;
-    newAnchors.splice(newAnchorIndex, 0, clickPos);
+      inFlightRoutesRef.current.add(routeId);
+      const seq = nextRouteSeq(routeId);
 
-    const p1 = newAnchors[newAnchorIndex - 1];
-    const p2 = clickPos;
-    const p3 = newAnchors[newAnchorIndex + 1];
+      try {
+        showToastRef.current('Inserting anchor...');
+        const [seg1, seg2] = await Promise.all([
+          getDirections(p1, p2),
+          getDirections(p2, p3),
+        ]);
 
-    const seg1 = await getDirections(p1, p2);
-    const seg2 = await getDirections(p2, p3);
+        if (routeOpSeqRef.current.get(routeId) !== seq) return;
 
-    newPaths.splice(closestSegmentIndex, 1, seg1, seg2);
+        const newAnchorIndex = closestSegmentIndex + 1;
+        setRoutes((prev) =>
+          prev.map((r) => {
+            if (r.id !== routeId) return r;
+            if (closestSegmentIndex >= r.paths.length) return r;
+            const updatedAnchors = [...r.anchors];
+            const updatedPaths = [...r.paths];
+            updatedAnchors.splice(newAnchorIndex, 0, clickPos);
+            updatedPaths.splice(closestSegmentIndex, 1, seg1, seg2);
+            return { ...r, anchors: updatedAnchors, paths: updatedPaths };
+          })
+        );
+        showToastRef.current('Anchor inserted');
+      } finally {
+        inFlightRoutesRef.current.delete(routeId);
+      }
+    },
+    [isGlobalView, activeTool, getDirections, nextRouteSeq, setRoutes, setActiveRouteId]
+  );
 
-    setRoutes(routes.map(r => r.id === routeId ? { ...r, anchors: newAnchors, paths: newPaths } : r));
-    showToast("Anchor inserted");
-  };
+  const mapCursor = isGlobalView ? CURSORS.default : (CURSORS[activeTool] || CURSORS.default);
 
   let currentStyles = undefined;
   let currentMapTypeId = 'roadmap';
-  
+
   if (mapStyleKey === 'light') currentStyles = mapStyles.light;
   if (mapStyleKey === 'dark') currentStyles = mapStyles.dark;
   if (mapStyleKey === 'terrain') currentMapTypeId = 'terrain';
@@ -257,85 +384,35 @@ export const MapContainer = ({ activeTool, showToast, activeRouteId, setActiveRo
 
   return (
     <div className="map-container">
-      {isGlobalView && (
-        <div className="precision-zoom-control">
-          <label>Zoom: {currentZoom.toFixed(2)}x</label>
-          <input 
-            type="range" 
-            min="3" 
-            max="20" 
-            step="0.05" 
-            value={currentZoom} 
-            onChange={handleZoomChange}
-            className="precision-zoom-slider" 
-            title="Fine-tune map zoom level"
-          />
-        </div>
-      )}
+      {isGlobalView && <PrecisionZoomControl />}
 
       <Map
         mapTypeId={currentMapTypeId}
-        defaultZoom={13}
-        defaultCenter={{ lat: 35.6764, lng: 139.6500 }}
+        defaultZoom={DEFAULT_ZOOM}
+        defaultCenter={DEFAULT_CENTER}
         disableDefaultUI={true}
         gestureHandling="greedy"
         onClick={handleMapClick}
-        style={{ width: '100vw', height: '100vh' }}
+        style={MAP_CONTAINER_STYLE}
         styles={currentStyles}
-        draggableCursor={getMapCursor()}
+        draggableCursor={mapCursor}
         isFractionalZoomEnabled={true}
       >
-        {routes.map(route => {
-          const isActive = route.id === activeRouteId;
-          const flatPath = [];
-          route.paths.forEach(segment => flatPath.push(...segment));
-          
-          const routeColor = isGlobalView ? resolveColor(globalStyle) : resolveColor(route.style);
-          const routeWeight = isGlobalView ? globalStyle.weight : (route.style?.weight || 4);
-          
-          return (
-            <React.Fragment key={route.id}>
-              {/* Path */}
-              {flatPath.length > 0 && (
-                <Polyline
-                  path={flatPath}
-                  options={{
-                    strokeColor: routeColor,
-                    strokeWeight: isGlobalView ? routeWeight : (isActive ? routeWeight + 2 : routeWeight),
-                    strokeOpacity: isGlobalView ? 0.9 : (isActive ? 1.0 : 0.6),
-                    clickable: !isGlobalView,
-                    zIndex: isGlobalView ? 2 : (isActive ? 10 : 1)
-                  }}
-                  onClick={(e) => handePolylineClick(route.id, e)}
-                />
-              )}
-
-              {/* Render points */}
-              {!isGlobalView && (activeTool === 'draw' || activeTool === 'erase') && route.anchors.map((anchor, i) => (
-                <Marker
-                  key={`${route.id}-anchor-${i}`}
-                  position={anchor}
-                  draggable={isActive && activeTool === 'draw'}
-                  onDragStart={() => { isDraggingMarker.current = true; }}
-                  onDrag={() => { isDraggingMarker.current = true; }}
-                  onDragEnd={(e) => handleDragEnd(route.id, i, e)}
-                  onClick={() => handleAnchorClick(route.id, i)}
-                  title={`Point ${i}`}
-                  zIndex={isActive ? 20 : 5}
-                  cursor={(isActive && activeTool === 'draw') ? 'grab' : getMapCursor()}
-                  icon={{
-                    path: 0, // google.maps.SymbolPath.CIRCLE
-                    fillColor: routeColor,
-                    fillOpacity: 1,
-                    strokeColor: 'white',
-                    strokeWeight: 2,
-                    scale: 6
-                  }}
-                />
-              ))}
-            </React.Fragment>
-          );
-        })}
+        {routes.map((route) => (
+          <RouteOverlay
+            key={route.id}
+            route={route}
+            isActive={route.id === activeRouteId}
+            isGlobalView={isGlobalView}
+            activeTool={activeTool}
+            globalStyle={globalStyle}
+            mapCursor={mapCursor}
+            onPolylineClick={handlePolylineClick}
+            onAnchorClick={handleAnchorClick}
+            onAnchorDragStart={handleAnchorDragStart}
+            onAnchorDragEnd={handleDragEnd}
+          />
+        ))}
       </Map>
     </div>
   );
