@@ -1,15 +1,50 @@
 import React, { useState } from 'react';
 import { Layers } from 'lucide-react';
 
-export const MapStylePicker = ({ currentStyle, onChangeStyle }) => {
-  const [isOpen, setIsOpen] = useState(false);
+const MAP_STYLE_OPTIONS = [
+  { key: 'normal', label: 'Normal' },
+  { key: 'light', label: 'Light (Route Focus)' },
+  { key: 'dark', label: 'Dark (Route Focus)' },
+  { key: 'terrain', label: 'Terrain' },
+  { key: 'satellite', label: 'Satellite' },
+];
+
+export const MapStylePicker = ({
+  currentStyle,
+  onChangeStyle,
+  isOpen: controlledOpen,
+  onToggle,
+  onClose,
+}) => {
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const isControlled = controlledOpen !== undefined;
+  const isOpen = isControlled ? controlledOpen : uncontrolledOpen;
+
+  const handleToggle = () => {
+    if (isControlled) {
+      onToggle?.();
+    } else {
+      setUncontrolledOpen((prev) => !prev);
+    }
+  };
+
+  const handleClose = () => {
+    if (isControlled) {
+      onClose?.();
+    } else {
+      setUncontrolledOpen(false);
+    }
+  };
 
   return (
     <div className="map-styles-container">
-      <button 
-        className={`fab ${isOpen ? 'active' : ''}`} 
-        onClick={() => setIsOpen(!isOpen)} 
+      <button
+        type="button"
+        className={`fab ${isOpen ? 'active' : ''}`}
+        onClick={handleToggle}
         title="Map Layers"
+        aria-label="Map Layers"
+        aria-expanded={isOpen}
       >
         <Layers size={22} />
       </button>
@@ -17,36 +52,19 @@ export const MapStylePicker = ({ currentStyle, onChangeStyle }) => {
       {isOpen && (
         <div className="styles-menu">
           <div className="styles-menu-title">Map Style</div>
-          <button 
-            className={`style-item ${currentStyle === 'normal' ? 'active' : ''}`} 
-            onClick={() => { onChangeStyle('normal'); setIsOpen(false); }}
-          >
-            Normal
-          </button>
-          <button 
-            className={`style-item ${currentStyle === 'light' ? 'active' : ''}`} 
-            onClick={() => { onChangeStyle('light'); setIsOpen(false); }}
-          >
-            Light (Route Focus)
-          </button>
-          <button 
-            className={`style-item ${currentStyle === 'dark' ? 'active' : ''}`} 
-            onClick={() => { onChangeStyle('dark'); setIsOpen(false); }}
-          >
-            Dark (Route Focus)
-          </button>
-          <button 
-            className={`style-item ${currentStyle === 'terrain' ? 'active' : ''}`} 
-            onClick={() => { onChangeStyle('terrain'); setIsOpen(false); }}
-          >
-            Terrain
-          </button>
-          <button 
-            className={`style-item ${currentStyle === 'satellite' ? 'active' : ''}`} 
-            onClick={() => { onChangeStyle('satellite'); setIsOpen(false); }}
-          >
-            Satellite
-          </button>
+          {MAP_STYLE_OPTIONS.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              className={`style-item ${currentStyle === option.key ? 'active' : ''}`}
+              onClick={() => {
+                onChangeStyle(option.key);
+                handleClose();
+              }}
+            >
+              {option.label}
+            </button>
+          ))}
         </div>
       )}
     </div>

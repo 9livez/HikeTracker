@@ -16,7 +16,13 @@ export const RouteInfoPanel = ({ route, distance, onUpdate, onClose }) => {
           <Info size={16} className="info-icon" />
           <span>Route Information</span>
         </div>
-        <button className="info-close-btn" onClick={onClose} title="Close Panel">
+        <button
+          type="button"
+          className="info-close-btn"
+          onClick={onClose}
+          title="Close Panel"
+          aria-label="Close Panel"
+        >
           <X size={16} />
         </button>
       </div>
@@ -24,10 +30,10 @@ export const RouteInfoPanel = ({ route, distance, onUpdate, onClose }) => {
       <div className="info-panel-content">
         <div className="info-field">
           <label><Type size={14} /> Title</label>
-          <input 
-            type="text" 
-            placeholder="Untitled Route" 
-            value={route.title || ''} 
+          <input
+            type="text"
+            placeholder="Untitled Route"
+            value={route.title || ''}
             onChange={(e) => handleChange('title', e.target.value)}
           />
         </div>
@@ -39,40 +45,53 @@ export const RouteInfoPanel = ({ route, distance, onUpdate, onClose }) => {
 
         <div className="info-field">
           <label><Calendar size={14} /> Date</label>
-          <input 
-            type="date" 
-            value={route.date || ''} 
+          <input
+            type="date"
+            value={route.date || ''}
             onChange={(e) => handleChange('date', e.target.value)}
           />
         </div>
 
         <div className="info-field">
           <label><Star size={14} /> Rating</label>
-          <div className="rating-container">
-            {[1, 2, 3, 4, 5].map((star) => (
-              <Star 
-                key={star}
-                size={18} 
-                className={`star-icon ${route.rating >= star ? 'filled' : ''}`}
-                onClick={() => handleChange('rating', star === route.rating ? 0 : star)}
-                fill={route.rating >= star ? 'currentColor' : 'none'}
-              />
-            ))}
+          <div className="rating-container" role="group" aria-label="Route rating">
+            {[1, 2, 3, 4, 5].map((star) => {
+              const isFilled = (route.rating || 0) >= star;
+              const isSelected = route.rating === star;
+              return (
+                <button
+                  key={star}
+                  type="button"
+                  className="star-btn"
+                  onClick={() => handleChange('rating', isSelected ? 0 : star)}
+                  aria-label={`Rate ${star} out of 5 ${star === 1 ? 'star' : 'stars'}`}
+                  aria-pressed={isSelected}
+                >
+                  <Star
+                    size={18}
+                    className={`star-icon ${isFilled ? 'filled' : ''}`}
+                    fill={isFilled ? 'currentColor' : 'none'}
+                    aria-hidden="true"
+                  />
+                </button>
+              );
+            })}
           </div>
         </div>
 
         <div className="info-field">
           <label><MessageSquare size={14} /> Remarks</label>
-          <textarea 
-            placeholder="Add notes about this hike..." 
-            value={route.remarks || ''} 
+          <textarea
+            placeholder="Add notes about this hike..."
+            value={route.remarks || ''}
             onChange={(e) => handleChange('remarks', e.target.value)}
             rows={3}
           />
         </div>
 
-        <button 
-          className="export-kml-btn" 
+        <button
+          type="button"
+          className="export-kml-btn"
           onClick={() => downloadKML([route])}
           title="Export this active route to KML format for Google Maps"
         >
